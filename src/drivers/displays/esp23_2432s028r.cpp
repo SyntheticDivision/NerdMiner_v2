@@ -228,7 +228,50 @@ static void drawChrome(const String &temp)
   drawMark(6, 4);
   drawTemp(temp);
   drawIp();
-  tft.drawFastHLine(8, 170, 304, SYN_YEL);
+}
+
+static void drawRateAndPool(const String &value)
+{
+  tft.fillRect(0, 32, 320, 208, TFT_BLACK);
+  tft.setTextSize(1);
+  tft.setTextPadding(0);
+  tft.setTextDatum(TL_DATUM);
+
+  tft.setTextFont(6);
+  int numberWidth = tft.textWidth(value);
+  tft.setTextFont(4);
+  const char *unit = "kH/s";
+  int unitWidth = tft.textWidth(unit);
+  const int gap = 10;
+  uint8_t numberFont = 6;
+  int total = numberWidth + gap + unitWidth;
+  if (total > 308)
+  {
+    numberFont = 4;
+    tft.setTextFont(4);
+    numberWidth = tft.textWidth(value);
+    total = numberWidth + gap + unitWidth;
+  }
+  int x = (320 - total) / 2;
+  if (x < 2)
+    x = 2;
+
+  const int numberTop = 72;
+  const int numberHeight = (numberFont == 6) ? 48 : 26;
+  tft.setTextFont(numberFont);
+  tft.setTextColor(SYN_CYAN, TFT_BLACK);
+  tft.drawString(value, x, numberTop);
+  tft.setTextFont(4);
+  tft.setTextColor(SYN_YEL, TFT_BLACK);
+  tft.drawString(unit, x + numberWidth + gap, numberTop + numberHeight - 26);
+
+  String pool = Settings.PoolAddress;
+  if (Settings.PoolPort > 0)
+    pool += ":" + String(Settings.PoolPort);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextFont(pool.length() > 24 ? 2 : 4);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.drawString(pool, 160, 148);
 }
 
 static const char *poolState(void)
@@ -256,14 +299,7 @@ void esp32_2432S028R_MinerScreen(unsigned long mElapsed)
   drawIp();
   hasChangedScreen = false;
 
-  drawHero(data.currentHashRate);
-  drawUnit("kH/s");
-
-  const int col = 80;
-  drawStat(0, col, "BEST", data.bestDiff);
-  drawStat(col, col, "SHARES", data.completedShares);
-  drawStat(col * 2, col, "HEIGHT", "--");
-  drawStat(col * 3, col, "POOL", poolState());
+  drawRateAndPool(data.currentHashRate);
 
   Serial.printf(">>> SynMiner %s kH/s  shares %s  temp %s\n",
                 data.currentHashRate.c_str(), data.completedShares.c_str(), data.temp.c_str());

@@ -169,9 +169,10 @@ button.yel{min-height:44px;border:0;border-radius:12px;background:var(--yel);col
 .mark{position:absolute;top:8px;left:8px}
 .tempdot{position:absolute;top:8px;right:10px;display:flex;align-items:center;gap:8px;color:var(--yel);font-size:14px}
 .tempdot i{width:8px;height:8px;border-radius:99px;background:var(--mag);display:block;box-shadow:0 0 8px var(--mag)}
-.hero{margin:auto;text-align:center;color:var(--cyan);font-size:clamp(48px,7vw,75px);line-height:1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.unit{margin:6px 0 0;color:var(--yel);letter-spacing:.18em;font-size:18px}
-.minis{display:grid;gap:8px;font-size:11px}
+.rate{margin:auto;display:flex;align-items:flex-end;justify-content:center;gap:10px;max-width:100%}
+.rate b{color:var(--cyan);font-size:clamp(48px,7vw,72px);line-height:1;font-weight:400}
+.rate span{color:var(--yel);font-size:22px;letter-spacing:.12em;padding-bottom:6px}
+.poolname{margin:0 0 18px;text-align:center;color:var(--ink);font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .minis.n4{grid-template-columns:repeat(4,1fr)}
 .minis.n3{grid-template-columns:repeat(3,1fr)}
 .minis b{display:block;color:var(--mute);font-weight:400}
@@ -242,9 +243,9 @@ a.card strong{display:block;margin-top:12px;color:var(--cyan);font-size:28px;fon
         <div class="bezel"><div class="lcd">
           <svg class="mark" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#07080d"/><rect x="1.25" y="1.25" width="29.5" height="29.5" rx="6" fill="none" stroke="#ffe14a" stroke-width="1.25"/><path d="M17.2 6.2 L26.4 8.4 C28.2 12.2 27.2 17.6 22.4 18.8 L17.2 14.6 Z" fill="#ff2ea6"/><rect x="8.2" y="9.2" width="6.2" height="4.2" fill="#22f0ff"/><rect x="14.4" y="11.6" width="3.2" height="14.6" fill="#22f0ff"/></svg>
           <div class="tempdot mono"><span id="lcdTemp">--°</span><i></i></div>
-          <p class="hero mono" id="hero">--</p>
-          <p class="unit mono" id="heroUnit">kH/s</p>
-          <div class="minis n4 mono" id="minis"></div>
+          <p class="mono" id="lcdIp" style="text-align:center;color:var(--cyan);font-size:14px;margin:0">--</p>
+          <p class="rate mono"><b id="hero">--</b><span id="heroUnit">kH/s</span></p>
+          <p class="poolname mono" id="poolOnLcd">--</p>
         </div></div>
       </section>
     </div>
@@ -337,15 +338,11 @@ function paint(){
   document.getElementById("liveRate").textContent=d.hash+" kH/s";
   document.getElementById("ver").textContent=d.version;
   document.getElementById("lcdTemp").textContent=d.temp+"°";
+  document.getElementById("lcdIp").textContent=d.ip;
   const typing=document.activeElement&&document.activeElement.tagName==="INPUT";
   if(!typing){host.value=d.pool;port.value=d.port;worker.value=d.worker;}
-  const hero=document.getElementById("hero");
-  const unit=document.getElementById("heroUnit");
-  const minis=document.getElementById("minis");
-  hero.textContent=String(Math.round(n));
-  unit.textContent="kH/s";
-  minis.className="minis n4 mono";
-  minis.innerHTML="<div><b>BEST</b>"+d.best+"</div><div><b>SHARES</b>"+d.shares+"</div><div><b>HEIGHT</b>"+d.height+"</div><div><b>POOL</b>OK</div>";
+  document.getElementById("hero").textContent=String(Math.round(n));
+  document.getElementById("poolOnLcd").textContent=d.pool+":"+d.port;
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
