@@ -237,30 +237,40 @@ static void drawRateAndPool(const String &value, const String &best, const Strin
   tft.setTextPadding(0);
   tft.setTextDatum(TL_DATUM);
 
-  tft.setTextFont(6);
-  int numberWidth = tft.textWidth(value);
-  tft.setTextFont(4);
+  String shown = value;
   const char *unit = "kH/s";
+  const int gap = 6;
+  tft.setTextFont(4);
   int unitWidth = tft.textWidth(unit);
-  const int gap = 10;
-  uint8_t numberFont = 6;
-  int total = numberWidth + gap + unitWidth;
-  if (total > 308)
+  tft.setTextFont(8);
+  int numberWidth = tft.textWidth(shown);
+  uint8_t numberFont = 8;
+  int numberHeight = 75;
+  if (numberWidth + gap + unitWidth > 312)
   {
-    numberFont = 4;
-    tft.setTextFont(4);
-    numberWidth = tft.textWidth(value);
-    total = numberWidth + gap + unitWidth;
+    int dot = shown.indexOf('.');
+    if (dot > 0)
+    {
+      shown = shown.substring(0, dot);
+      numberWidth = tft.textWidth(shown);
+    }
   }
+  if (numberWidth + gap + unitWidth > 312)
+  {
+    numberFont = 6;
+    numberHeight = 48;
+    tft.setTextFont(6);
+    numberWidth = tft.textWidth(shown);
+  }
+  int total = numberWidth + gap + unitWidth;
   int x = (320 - total) / 2;
   if (x < 2)
     x = 2;
 
-  const int numberTop = 40;
-  const int numberHeight = (numberFont == 6) ? 48 : 26;
+  const int numberTop = 46;
   tft.setTextFont(numberFont);
   tft.setTextColor(SYN_CYAN, TFT_BLACK);
-  tft.drawString(value, x, numberTop);
+  tft.drawString(shown, x, numberTop);
   tft.setTextFont(4);
   tft.setTextColor(SYN_YEL, TFT_BLACK);
   tft.drawString(unit, x + numberWidth + gap, numberTop + numberHeight - 26);
@@ -271,24 +281,24 @@ static void drawRateAndPool(const String &value, const String &best, const Strin
   tft.setTextDatum(TC_DATUM);
   tft.setTextFont(2);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString(pool, 160, 98);
-  tft.drawFastHLine(8, 122, 304, SYN_YEL);
+  tft.drawString(pool, 160, 132);
+  tft.drawFastHLine(8, 158, 304, SYN_YEL);
 
   const int col = 106;
   const char *labels[3] = {"BEST", "SHARES", "HEIGHT"};
   String values[3] = {best, shares, height};
   for (int i = 0; i < 3; i++)
   {
-    String shown = values[i];
-    if (shown.length() > 10)
-      shown = shown.substring(0, 10);
+    String cell = values[i];
+    if (cell.length() > 10)
+      cell = cell.substring(0, 10);
     int cx = i * col + col / 2;
     tft.setTextFont(2);
     tft.setTextColor(SYN_MUTE, TFT_BLACK);
-    tft.drawString(labels[i], cx, 132);
-    tft.setTextFont(shown.length() > 8 ? 2 : 4);
+    tft.drawString(labels[i], cx, 168);
+    tft.setTextFont(cell.length() > 8 ? 2 : 4);
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawString(shown, cx, 154);
+    tft.drawString(cell, cx, 190);
   }
 }
 
