@@ -12,7 +12,7 @@
 #define DEFAULT_SSID		"HanSoloAP"
 #endif
 #define DEFAULT_WIFIPW		"MineYourCoins"
-#define DEFAULT_POOLURL		"stratum.directpool.io"
+#define DEFAULT_POOLURL		"na.stratum.directpool.io"
 #define DEFAULT_POOLPASS	"x"
 #define DEFAULT_WALLETID	"bc1qkcpmuwuxnqgwhfgrc9t3lq447m0dj99tlj6qje.synminerdev"
 #define DEFAULT_POOLPORT	3338
