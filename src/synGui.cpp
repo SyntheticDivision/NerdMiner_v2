@@ -20,7 +20,6 @@ static bool synDnsOn = false;
 static bool synMdnsOn = false;
 static String synPrice = "--";
 static String synHeight = "--";
-static unsigned long synMarketMs = 0;
 
 static String jsonEscape(const String &in)
 {
@@ -40,7 +39,7 @@ static String jsonEscape(const String &in)
 
 static void handleStatus()
 {
-  mining_data data = getMiningData(millis());
+  mining_data data = getMiningData(0);
   String ip = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
   String json = "{";
   json += "\"hash\":\"" + jsonEscape(data.currentHashRate) + "\",";
@@ -166,19 +165,17 @@ button.yel{min-height:44px;border:0;border-radius:12px;background:var(--yel);col
 .line span{text-align:right;overflow-wrap:anywhere}
 .line span.acc{color:var(--yel)}
 .bezel{background:var(--void);border:4px solid var(--line);border-radius:20px;padding:8px;box-shadow:0 0 24px rgba(34,240,255,.15)}
-.lcd{position:relative;aspect-ratio:4/3;border:1px solid rgba(255,225,74,.7);border-radius:16px;overflow:hidden;padding:12px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 3px,rgba(0,0,0,.12) 4px),var(--void);display:flex;flex-direction:column}
+.lcd{position:relative;width:min(100%,480px);aspect-ratio:4/3;margin:0 auto;border:1px solid rgba(255,225,74,.7);border-radius:16px;overflow:hidden;padding:12px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 3px,rgba(0,0,0,.12) 4px),var(--void);display:flex;flex-direction:column}
 .mark{position:absolute;top:8px;left:8px}
 .tempdot{position:absolute;top:8px;right:10px;display:flex;align-items:center;gap:8px;color:var(--yel);font-size:14px}
 .tempdot i{width:8px;height:8px;border-radius:99px;background:var(--mag);display:block;box-shadow:0 0 8px var(--mag)}
-.hero{margin:auto;text-align:center;color:var(--cyan);font-size:clamp(40px,6vw,72px);line-height:1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hero{margin:auto;text-align:center;color:var(--cyan);font-size:clamp(48px,7vw,75px);line-height:1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .unit{margin:6px 0 0;color:var(--yel);letter-spacing:.18em;font-size:18px}
 .minis{display:grid;gap:8px;font-size:11px}
 .minis.n4{grid-template-columns:repeat(4,1fr)}
 .minis.n3{grid-template-columns:repeat(3,1fr)}
 .minis b{display:block;color:var(--mute);font-weight:400}
-.screens{display:flex;justify-content:center;gap:8px;margin-top:12px}
-.screens button{min-height:44px;border:0;border-radius:12px;background:var(--panel2);color:var(--mute);padding:0 12px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
-.screens button.on{background:var(--yel);color:var(--void)}
+.screens{display:none}
 form{display:grid;gap:12px;margin-top:12px}
 label{display:grid;gap:4px;font-size:12px}
 input{min-height:44px;width:100%;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:0 12px;font-size:14px}
@@ -249,11 +246,6 @@ a.card strong{display:block;margin-top:12px;color:var(--cyan);font-size:28px;fon
           <p class="unit mono" id="heroUnit">kH/s</p>
           <div class="minis n4 mono" id="minis"></div>
         </div></div>
-        <div class="screens">
-          <button type="button" data-screen="mine" class="on">mine</button>
-          <button type="button" data-screen="market">market</button>
-          <button type="button" data-screen="clock">clock</button>
-        </div>
       </section>
     </div>
   </section>
@@ -314,7 +306,6 @@ a.card strong{display:block;margin-top:12px;color:var(--cyan);font-size:28px;fon
 </div>
 <script>
 const hist=[];
-let screen="mine";
 let last=null;
 function bars(){
   const el=document.getElementById("trace");
@@ -351,33 +342,16 @@ function paint(){
   const hero=document.getElementById("hero");
   const unit=document.getElementById("heroUnit");
   const minis=document.getElementById("minis");
-  if(screen==="mine"){
-    hero.textContent=String(Math.round(n));
-    unit.textContent="kH/s";
-    minis.className="minis n4 mono";
-    minis.innerHTML="<div><b>BEST</b>"+d.best+"</div><div><b>SHARES</b>"+d.shares+"</div><div><b>HEIGHT</b>"+d.height+"</div><div><b>POOL</b>OK</div>";
-  }else if(screen==="market"){
-    hero.textContent=d.price;
-    unit.textContent="BTC";
-    minis.className="minis n3 mono";
-    minis.innerHTML="<div><b>HEIGHT</b>"+d.height+"</div><div><b>BOARD</b>"+d.temp+"c</div><div><b>SHARES</b>"+d.shares+"</div>";
-  }else{
-    hero.textContent=d.time;
-    unit.textContent="TIME";
-    minis.className="minis n3 mono";
-    minis.innerHTML="<div><b>UP</b>"+d.uptime+"</div><div><b>IP</b>"+d.ip+"</div><div><b>TEMP</b>"+d.temp+"c</div>";
-  }
+  hero.textContent=String(Math.round(n));
+  unit.textContent="kH/s";
+  minis.className="minis n4 mono";
+  minis.innerHTML="<div><b>BEST</b>"+d.best+"</div><div><b>SHARES</b>"+d.shares+"</div><div><b>HEIGHT</b>"+d.height+"</div><div><b>POOL</b>OK</div>";
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
   document.querySelectorAll(".view").forEach(x=>x.classList.remove("on"));
   b.classList.add("on");
   document.getElementById(b.dataset.view).classList.add("on");
-});
-document.querySelectorAll(".screens button").forEach(b=>b.onclick=()=>{
-  screen=b.dataset.screen;
-  document.querySelectorAll(".screens button").forEach(x=>x.classList.toggle("on",x===b));
-  paint();
 });
 async function tick(){
   try{
@@ -391,7 +365,7 @@ async function tick(){
 }
 bars(); tick(); setInterval(tick,2000);
 </script></body></html>
-)HTML";;
+)HTML";
 
 static void handleRoot()
 {
@@ -447,11 +421,4 @@ void synGuiLoop(void)
     synDns.processNextRequest();
   }
   synServer.handleClient();
-  if (WiFi.status() == WL_CONNECTED && (synMarketMs == 0 || millis() - synMarketMs > 60000))
-  {
-    synMarketMs = millis();
-    clock_data market = getClockData(millis());
-    synPrice = market.btcPrice;
-    synHeight = market.blockHeight;
-  }
 }

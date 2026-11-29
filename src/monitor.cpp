@@ -276,6 +276,22 @@ static uint8_t s_hashrate_recalc = 0;
 
 String getCurrentHashRate(unsigned long mElapsed)
 {
+  if (mElapsed == 0 || mElapsed > 10000)
+  {
+    double avg_hashrate = s_hashrate_avg_list.empty() ? 0.0 : s_hashrate_summ / (double)s_hashrate_avg_list.size();
+    if (avg_hashrate < 0.0)
+      avg_hashrate = 0.0;
+    switch (s_hashrate_scale)
+    {
+      case HashRateScale_99KH:
+        return String(avg_hashrate, 2);
+      case HashRateScale_999KH:
+        return String(avg_hashrate, 1);
+      default:
+        return String((int)avg_hashrate);
+    }
+  }
+
   double hashrate = (double)elapsedKHs * 1000.0 / (double)mElapsed;
 
   s_hashrate_summ += hashrate;

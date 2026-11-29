@@ -262,7 +262,7 @@ void esp32_2432S028R_MinerScreen(unsigned long mElapsed)
   const int col = 80;
   drawStat(0, col, "BEST", data.bestDiff);
   drawStat(col, col, "SHARES", data.completedShares);
-  drawStat(col * 2, col, "HEIGHT", getClockData(mElapsed).blockHeight);
+  drawStat(col * 2, col, "HEIGHT", "--");
   drawStat(col * 3, col, "POOL", poolState());
 
   Serial.printf(">>> SynMiner %s kH/s  shares %s  temp %s\n",
@@ -425,7 +425,7 @@ void esp32_2432S028R_DoLedStuff(unsigned long frame)
 
 }
 
-CyclicScreenFunction esp32_2432S028RCyclicScreens[] = {esp32_2432S028R_MinerScreen, esp32_2432S028R_GlobalHashScreen, esp32_2432S028R_ClockScreen};
+CyclicScreenFunction esp32_2432S028RCyclicScreens[] = {esp32_2432S028R_MinerScreen};
 
 DisplayDriver esp32_2432S028RDriver = {
     esp32_2432S028R_Init,
