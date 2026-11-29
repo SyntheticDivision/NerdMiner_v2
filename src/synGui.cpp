@@ -269,7 +269,7 @@ a.card strong{display:block;margin-top:12px;color:var(--cyan);font-size:28px;fon
         <label>PASSWORD<input name="password" id="password" spellcheck="false" autocomplete="off" placeholder="optional, default x"></label>
         <button class="yel" type="submit">SAVE</button>
       </form>
-      <p class="note mono">Default stratum is na.stratum.directpool.io port 3338. Saving restarts the miner.</p>
+      <p class="note mono">Default stratum is na.stratum.directpool.io port 3333. Saving restarts the miner.</p>
     </div>
   </section>
 

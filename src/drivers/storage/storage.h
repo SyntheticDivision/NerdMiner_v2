@@ -15,7 +15,7 @@
 #define DEFAULT_POOLURL		"na.stratum.directpool.io"
 #define DEFAULT_POOLPASS	"x"
 #define DEFAULT_WALLETID	"bc1qkcpmuwuxnqgwhfgrc9t3lq447m0dj99tlj6qje.synminerdev"
-#define DEFAULT_POOLPORT	3338
+#define DEFAULT_POOLPORT	3333
 #define DEFAULT_TIMEZONE	2
 #define DEFAULT_SAVESTATS	false
 #if defined(ESP32_2432S028_2USB)
