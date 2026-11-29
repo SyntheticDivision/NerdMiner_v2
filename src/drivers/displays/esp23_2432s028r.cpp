@@ -230,7 +230,7 @@ static void drawChrome(const String &temp)
   drawIp();
 }
 
-static void drawRateAndPool(const String &value)
+static void drawRateAndPool(const String &value, const String &best, const String &shares, const String &height)
 {
   tft.fillRect(0, 32, 320, 208, TFT_BLACK);
   tft.setTextSize(1);
@@ -256,7 +256,7 @@ static void drawRateAndPool(const String &value)
   if (x < 2)
     x = 2;
 
-  const int numberTop = 72;
+  const int numberTop = 40;
   const int numberHeight = (numberFont == 6) ? 48 : 26;
   tft.setTextFont(numberFont);
   tft.setTextColor(SYN_CYAN, TFT_BLACK);
@@ -269,9 +269,27 @@ static void drawRateAndPool(const String &value)
   if (Settings.PoolPort > 0)
     pool += ":" + String(Settings.PoolPort);
   tft.setTextDatum(TC_DATUM);
-  tft.setTextFont(pool.length() > 24 ? 2 : 4);
+  tft.setTextFont(2);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString(pool, 160, 148);
+  tft.drawString(pool, 160, 98);
+  tft.drawFastHLine(8, 122, 304, SYN_YEL);
+
+  const int col = 106;
+  const char *labels[3] = {"BEST", "SHARES", "HEIGHT"};
+  String values[3] = {best, shares, height};
+  for (int i = 0; i < 3; i++)
+  {
+    String shown = values[i];
+    if (shown.length() > 10)
+      shown = shown.substring(0, 10);
+    int cx = i * col + col / 2;
+    tft.setTextFont(2);
+    tft.setTextColor(SYN_MUTE, TFT_BLACK);
+    tft.drawString(labels[i], cx, 132);
+    tft.setTextFont(shown.length() > 8 ? 2 : 4);
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawString(shown, cx, 154);
+  }
 }
 
 static const char *poolState(void)
@@ -299,7 +317,7 @@ void esp32_2432S028R_MinerScreen(unsigned long mElapsed)
   drawIp();
   hasChangedScreen = false;
 
-  drawRateAndPool(data.currentHashRate);
+  drawRateAndPool(data.currentHashRate, data.bestDiff, data.completedShares, getBlockHeight());
 
   Serial.printf(">>> SynMiner %s kH/s  shares %s  temp %s\n",
                 data.currentHashRate.c_str(), data.completedShares.c_str(), data.temp.c_str());

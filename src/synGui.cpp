@@ -49,10 +49,11 @@ static void handleStatus()
   json += "\"uptime\":\"" + jsonEscape(data.timeMining) + "\",";
   json += "\"time\":\"" + jsonEscape(data.currentTime) + "\",";
   json += "\"price\":\"" + jsonEscape(synPrice) + "\",";
-  json += "\"height\":\"" + jsonEscape(synHeight) + "\",";
+  json += "\"height\":\"" + jsonEscape(getBlockHeight()) + "\",";
   json += "\"pool\":\"" + jsonEscape(Settings.PoolAddress) + "\",";
   json += "\"port\":" + String(Settings.PoolPort) + ",";
   json += "\"worker\":\"" + jsonEscape(String(Settings.BtcWallet)) + "\",";
+  json += "\"password\":\"" + jsonEscape(String(Settings.PoolPassword)) + "\",";
   json += "\"ip\":\"" + ip + "\",";
   json += "\"host\":\"synminer.local\",";
   json += "\"ssid\":\"" + jsonEscape(WiFi.SSID()) + "\",";
@@ -68,6 +69,7 @@ static void handlePool()
   host.trim();
   String worker = synServer.arg("worker");
   worker.trim();
+  String password = synServer.arg("password");
   int port = synServer.arg("port").toInt();
   if (host.length() == 0 || host.indexOf(' ') >= 0 || worker.length() == 0 || port < 1 || port > 65535)
   {
@@ -78,6 +80,8 @@ static void handlePool()
   Settings.PoolPort = port;
   strncpy(Settings.BtcWallet, worker.c_str(), sizeof(Settings.BtcWallet) - 1);
   Settings.BtcWallet[sizeof(Settings.BtcWallet) - 1] = 0;
+  strncpy(Settings.PoolPassword, password.c_str(), sizeof(Settings.PoolPassword) - 1);
+  Settings.PoolPassword[sizeof(Settings.PoolPassword) - 1] = 0;
   nvMem.saveConfig(&Settings);
   synServer.send(200, "text/html", "<!doctype html><meta http-equiv=\"refresh\" content=\"4;url=/\">"
                                    "<body style=\"background:#07080d;color:#22f0ff;font-family:monospace\">"
@@ -173,8 +177,7 @@ button.yel{min-height:44px;border:0;border-radius:12px;background:var(--yel);col
 .rate b{color:var(--cyan);font-size:clamp(48px,7vw,72px);line-height:1;font-weight:400}
 .rate span{color:var(--yel);font-size:22px;letter-spacing:.12em;padding-bottom:6px}
 .poolname{margin:0 0 18px;text-align:center;color:var(--ink);font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.minis.n4{grid-template-columns:repeat(4,1fr)}
-.minis.n3{grid-template-columns:repeat(3,1fr)}
+.minis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:auto;padding-top:8px;border-top:1px solid var(--yel);font-size:12px}
 .minis b{display:block;color:var(--mute);font-weight:400}
 .screens{display:none}
 form{display:grid;gap:12px;margin-top:12px}
@@ -246,6 +249,11 @@ a.card strong{display:block;margin-top:12px;color:var(--cyan);font-size:28px;fon
           <p class="mono" id="lcdIp" style="text-align:center;color:var(--cyan);font-size:14px;margin:0">--</p>
           <p class="rate mono"><b id="hero">--</b><span id="heroUnit">kH/s</span></p>
           <p class="poolname mono" id="poolOnLcd">--</p>
+          <div class="minis mono" id="minis">
+            <div><b>BEST</b><span id="lcdBest">--</span></div>
+            <div style="text-align:center"><b>SHARES</b><span id="lcdShares">--</span></div>
+            <div style="text-align:right"><b>HEIGHT</b><span id="lcdHeight">--</span></div>
+          </div>
         </div></div>
       </section>
     </div>
@@ -258,6 +266,7 @@ a.card strong{display:block;margin-top:12px;color:var(--cyan);font-size:28px;fon
         <label>HOST<input name="host" id="host" required spellcheck="false" autocomplete="off"></label>
         <label>PORT<input name="port" id="port" inputmode="numeric" required></label>
         <label>WORKER<input name="worker" id="worker" required spellcheck="false" autocomplete="off"></label>
+        <label>PASSWORD<input name="password" id="password" spellcheck="false" autocomplete="off" placeholder="optional, default x"></label>
         <button class="yel" type="submit">SAVE</button>
       </form>
       <p class="note mono">Default stratum is DirectPool on port 3338. Saving restarts the miner.</p>
@@ -340,9 +349,12 @@ function paint(){
   document.getElementById("lcdTemp").textContent=d.temp+"°";
   document.getElementById("lcdIp").textContent=d.ip;
   const typing=document.activeElement&&document.activeElement.tagName==="INPUT";
-  if(!typing){host.value=d.pool;port.value=d.port;worker.value=d.worker;}
+  if(!typing){host.value=d.pool;port.value=d.port;worker.value=d.worker;password.value=d.password||"";}
   document.getElementById("hero").textContent=String(Math.round(n));
   document.getElementById("poolOnLcd").textContent=d.pool+":"+d.port;
+  document.getElementById("lcdBest").textContent=d.best;
+  document.getElementById("lcdShares").textContent=d.shares;
+  document.getElementById("lcdHeight").textContent=d.height;
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("nav button").forEach(x=>x.classList.remove("on"));
