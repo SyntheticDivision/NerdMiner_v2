@@ -21,7 +21,23 @@
 
 //10 Jobs per second
 #define NONCE_PER_JOB_SW 4096
-#define NONCE_PER_JOB_HW 16*1024
+#if defined(PIPELINED_ASM_MINING)
+// SW uses native nonces whose low byte is below 0x80. The pipelined HW
+// cursor only uses 0x80 and above, so the two cores never submit the same nonce.
+#define SW_NONCE_SPAN (2 * NONCE_PER_JOB_SW)
+static inline uint32_t swNonce(uint32_t start, uint32_t n)
+{
+  return start + ((n >> 7) << 8) + (n & 0x7F);
+}
+#define NONCE_PER_JOB_HW (256 * 1024)
+#else
+#define SW_NONCE_SPAN NONCE_PER_JOB_SW
+static inline uint32_t swNonce(uint32_t start, uint32_t n)
+{
+  return start + n;
+}
+#define NONCE_PER_JOB_HW (16 * 1024)
+#endif
 
 //#define I2C_SLAVE
 
@@ -36,6 +52,8 @@
 
 #if defined(CONFIG_IDF_TARGET_ESP32)
 #include <sha/sha_parallel_engine.h>
+#include <driver/periph_ctrl.h>
+#include <hal/efuse_hal.h>
 #endif
 
 #endif
@@ -160,6 +178,19 @@ struct JobResult
 };
 
 static std::mutex s_job_mutex;
+std::mutex g_hwShaMutex;
+#if defined(PIPELINED_ASM_MINING) && defined(CONFIG_IDF_TARGET_ESP32)
+struct pl_ctx_t
+{
+  uint32_t hdr[20];
+  uint32_t nonce;
+  uint32_t budget;
+  volatile uint32_t run;
+  uint32_t pad;
+  uint32_t chk;
+};
+static pl_ctx_t s_pl_ctx;
+#endif
 std::list<std::shared_ptr<JobRequest>> s_job_request_list_sw;
 #ifdef HARDWARE_SHA265
 std::list<std::shared_ptr<JobRequest>> s_job_request_list_hw;
@@ -348,6 +379,9 @@ void runStratumWorker(void *name) {
                                           templates++;
                                           job_pool++;
                                           s_working_current_job_id = job_pool & 0xFF; //Terminate current job in thread
+                                          #if defined(PIPELINED_ASM_MINING) && defined(CONFIG_IDF_TARGET_ESP32)
+                                          s_pl_ctx.run = 0;
+                                          #endif
 
                                           last_job_time = millis();
                                           mLastTXtoPool = last_job_time;
@@ -402,7 +436,7 @@ void runStratumWorker(void *name) {
                                               #ifdef RANDOM_NONCE
                                               nonce_pool = RandomGet() & RANDOM_NONCE_MASK;
                                               #else
-                                              nonce_pool += NONCE_PER_JOB_SW;
+                                              nonce_pool += SW_NONCE_SPAN;
                                               #endif
                                               #endif
                                               #ifdef HARDWARE_SHA265
@@ -522,7 +556,7 @@ void runStratumWorker(void *name) {
         #ifdef RANDOM_NONCE
         nonce_pool = RandomGet() & RANDOM_NONCE_MASK;
         #else
-        nonce_pool += NONCE_PER_JOB_SW;
+        nonce_pool += SW_NONCE_SPAN;
         #endif
       }
 #endif
@@ -619,14 +653,14 @@ void minerWorkerSw(void * task_id)
       uint8_t job_in_work = job->id & 0xFF;
       for (uint32_t n = 0; n < job->nonce_count; ++n)
       {
-        ((uint32_t*)(job->sha_buffer+64+12))[0] = job->nonce_start+n;
+        ((uint32_t*)(job->sha_buffer+64+12))[0] = swNonce(job->nonce_start, n);
         if (nerd_sha256d_baked(job->midstate, job->sha_buffer+64, job->bake, hash))
         {
           double diff_hash = diff_from_target(hash);
           if (diff_hash > result->difficulty)
           {
             result->difficulty = diff_hash;
-            result->nonce = job->nonce_start+n;
+            result->nonce = swNonce(job->nonce_start, n);
             memcpy(result->hash, hash, 32);
           }
         }
@@ -1029,6 +1063,134 @@ static inline void nerd_sha_ll_fill_text_block_sha256_double()
     reg_addr_buf[15] = 0x00000100;
 }
 
+#ifdef PIPELINED_ASM_MINING
+typedef uint32_t (*pl_mine_fn)(volatile uint32_t *sha_base, pl_ctx_t *ctx);
+
+extern "C" uint32_t pipelined_hw_mine_classic_v2(volatile uint32_t *sha_base, pl_ctx_t *ctx);
+extern "C" uint32_t pipelined_hw_mine_classic_v2_margin(volatile uint32_t *sha_base, pl_ctx_t *ctx);
+extern "C" uint32_t pipelined_hw_mine_classic_v2_wide(volatile uint32_t *sha_base, pl_ctx_t *ctx);
+extern "C" bool pipelined_hw_mine_classic(
+    volatile uint32_t *sha_base,
+    const uint32_t *header_swapped,
+    uint32_t *nonce_swapped_inout,
+    volatile uint32_t *hash_count_low,
+    volatile bool *mining_flag,
+    uint32_t iter_budget);
+extern "C" void pipelined_hw_mine_classic_reinit(void);
+
+static uint32_t pl_mine_legacy(volatile uint32_t *sha_base, pl_ctx_t *ctx)
+{
+  uint32_t done = 0;
+  bool hit = pipelined_hw_mine_classic(sha_base, ctx->hdr, &ctx->nonce, &done,
+                                       (volatile bool *)&ctx->run, ctx->budget);
+  ctx->budget -= done;
+  if (hit)
+    pipelined_hw_mine_classic_reinit();
+  else if (ctx->budget == 0)
+    ctx->run = 1;
+  return hit;
+}
+
+static uint32_t pl_mine_plain(volatile uint32_t *sha_base, pl_ctx_t *ctx)
+{
+  uint8_t hash[32];
+  (void)sha_base;
+  while (ctx->run && ctx->budget > 0)
+  {
+    nerd_sha_ll_fill_text_block_sha256(ctx->hdr);
+    sha_ll_start_block(SHA2_256);
+    nerd_sha_hal_wait_idle();
+    nerd_sha_ll_fill_text_block_sha256_upper(ctx->hdr + 16, __builtin_bswap32(ctx->nonce));
+    sha_ll_continue_block(SHA2_256);
+    nerd_sha_hal_wait_idle();
+    sha_ll_load(SHA2_256);
+    nerd_sha_hal_wait_idle();
+    nerd_sha_ll_fill_text_block_sha256_double();
+    sha_ll_start_block(SHA2_256);
+    nerd_sha_hal_wait_idle();
+    sha_ll_load(SHA2_256);
+    ctx->nonce++;
+    ctx->budget--;
+    if (nerd_sha_ll_read_digest_swap_if(hash))
+      return 1;
+  }
+  return 0;
+}
+
+static const struct { pl_mine_fn fn; const char *name; } s_pl_loops[] = {
+  {pipelined_hw_mine_classic_v2,        "fast"},
+  {pipelined_hw_mine_classic_v2_margin, "fast, +2 margins"},
+  {pipelined_hw_mine_classic_v2_wide,   "fast, wide margins"},
+  {pl_mine_legacy,                      "polled"},
+  {pl_mine_plain,                       "plain"},
+};
+#define PL_LOOP_COUNT (sizeof(s_pl_loops) / sizeof(s_pl_loops[0]))
+static unsigned s_pl_loop = 0;
+
+static bool pl_selftest(pl_mine_fn fn)
+{
+  static const uint32_t expected[] = {0xa94c, 0xe496, 0x1f476, 0x302f0, 0x35af9, 0x3cf5c};
+  const uint32_t first = 0x1000;
+  static pl_ctx_t c;
+  for (uint32_t i = 0; i < 19; ++i)
+    c.hdr[i] = 0x9E3779B9u * (i + 1);
+  c.nonce = first;
+  c.budget = 262144;
+  c.pad = 0x80000000u;
+  c.run = 1;
+  size_t found = 0;
+  while (c.budget > 0 && fn((volatile uint32_t *)SHA_TEXT_BASE, &c))
+  {
+    if (found >= sizeof(expected) / sizeof(expected[0]) || c.nonce - 1 - first != expected[found])
+      return false;
+    found++;
+  }
+  return found == sizeof(expected) / sizeof(expected[0]) && c.budget == 0;
+}
+
+static void pl_select_loop()
+{
+  g_hwShaMutex.lock();
+  esp_sha_lock_engine(SHA2_256);
+  periph_module_reset(PERIPH_SHA_MODULE);
+  unsigned n = 0;
+  const unsigned chip_rev = efuse_hal_get_major_chip_version();
+  if (chip_rev < 3)
+  {
+    Serial.printf("[MINER] chip revision %u: pipelined SHA needs revision 3\n", chip_rev);
+    n = PL_LOOP_COUNT - 1;
+  }
+  while (n + 1 < PL_LOOP_COUNT && !pl_selftest(s_pl_loops[n].fn) && !pl_selftest(s_pl_loops[n].fn) &&
+         !pl_selftest(s_pl_loops[n].fn))
+  {
+    Serial.printf("[MINER] HW SHA loop '%s' failed its self-test\n", s_pl_loops[n].name);
+    n++;
+    esp_task_wdt_reset();
+  }
+  s_pl_loop = n;
+  esp_sha_unlock_engine(SHA2_256);
+  g_hwShaMutex.unlock();
+  Serial.printf("[MINER] HW SHA loop: %s\n", s_pl_loops[n].name);
+}
+
+static void pl_health(bool confirmed)
+{
+  static uint32_t hits = 0, unconfirmed = 0;
+  hits++;
+  if (!confirmed)
+    unconfirmed++;
+  if (hits < 256)
+    return;
+  if (unconfirmed >= 8 && s_pl_loop + 1 < PL_LOOP_COUNT)
+  {
+    s_pl_loop++;
+    Serial.printf("[MINER] %u of %u HW candidates not confirmed; switching to: %s\n",
+                  unconfirmed, hits, s_pl_loops[s_pl_loop].name);
+  }
+  hits = unconfirmed = 0;
+}
+#endif
+
 void minerWorkerHw(void * task_id)
 {
   unsigned int miner_id = (uint32_t)task_id;
@@ -1036,8 +1198,16 @@ void minerWorkerHw(void * task_id)
 
   std::shared_ptr<JobRequest> job;
   std::shared_ptr<JobResult> result;
-  uint8_t hash[32];
   uint8_t sha_buffer[128];
+
+#ifdef PIPELINED_ASM_MINING
+  uint32_t pipelined_swapped_cursor = 0;
+  uint32_t pipelined_last_job_id = 0xFFFFFFFF;
+  uint8_t pipelined_native_header_cache[80];
+  uint32_t pipelined_midstate_cache[8];
+  uint32_t pipelined_bake_cache[16];
+  pl_select_loop();
+#endif
 
   while (1)
   {
@@ -1066,34 +1236,76 @@ void minerWorkerHw(void * task_id)
       uint8_t job_in_work = job->id & 0xFF;
       memcpy(sha_buffer, job->sha_buffer, 80);
 
+      g_hwShaMutex.lock();
       esp_sha_lock_engine(SHA2_256);
+#ifdef PIPELINED_ASM_MINING
+      if (job->id != pipelined_last_job_id)
+      {
+        pipelined_last_job_id = job->id;
+        pipelined_swapped_cursor = __builtin_bswap32(job->nonce_start) | 0x80000000u;
+        for (int i = 0; i < 20; ++i)
+          ((uint32_t *)pipelined_native_header_cache)[i] = __builtin_bswap32(((const uint32_t *)sha_buffer)[i]);
+        nerd_mids(pipelined_midstate_cache, pipelined_native_header_cache);
+        nerd_sha256_bake(pipelined_midstate_cache, pipelined_native_header_cache + 64, pipelined_bake_cache);
+      }
+
+      memcpy(s_pl_ctx.hdr, sha_buffer, sizeof(s_pl_ctx.hdr));
+      s_pl_ctx.nonce = pipelined_swapped_cursor;
+      s_pl_ctx.budget = job->nonce_count;
+      s_pl_ctx.pad = 0x80000000u;
+      s_pl_ctx.run = 1;
+      if (s_working_current_job_id != job_in_work)
+        s_pl_ctx.run = 0;
+
+      periph_module_reset(PERIPH_SHA_MODULE);
+
+      while (s_pl_ctx.run && s_pl_ctx.budget > 0)
+      {
+        if (!s_pl_loops[s_pl_loop].fn((volatile uint32_t *)SHA_TEXT_BASE, &s_pl_ctx))
+          break;
+
+        uint32_t cand_native_pl = __builtin_bswap32(s_pl_ctx.nonce - 1);
+        ((uint32_t *)(pipelined_native_header_cache + 64 + 12))[0] = cand_native_pl;
+        uint8_t sw_hash[32];
+        bool confirmed = nerd_sha256d_baked(pipelined_midstate_cache, pipelined_native_header_cache + 64,
+                                            pipelined_bake_cache, sw_hash);
+        pl_health(confirmed);
+        const double cand_diff = confirmed && isSha256Valid(sw_hash) ? diff_from_target(sw_hash) : 0.0;
+        if (cand_diff > best_diff)
+          best_diff = cand_diff;
+        if (cand_diff > job->difficulty)
+        {
+          std::shared_ptr<JobResult> share = std::make_shared<JobResult>();
+          share->id = job->id;
+          share->nonce = cand_native_pl;
+          share->nonce_count = 0;
+          share->difficulty = cand_diff;
+          memcpy(share->hash, sw_hash, sizeof(sw_hash));
+          std::lock_guard<std::mutex> lock(s_job_mutex);
+          if (s_job_result_list.size() < 64)
+            s_job_result_list.push_back(share);
+        }
+      }
+      pipelined_swapped_cursor = s_pl_ctx.nonce;
+      result->nonce_count = job->nonce_count - s_pl_ctx.budget;
+#else
+      uint8_t hash[32];
       for (uint32_t n = 0; n < job->nonce_count; ++n)
       {
-        //((uint32_t*)(sha_buffer+64+12))[0] = __builtin_bswap32(job->nonce_start+n);
-
-        //sha_hal_hash_block(SHA2_256, s_test_buffer, 64/4, true);
-        //nerd_sha_hal_wait_idle();
         nerd_sha_ll_fill_text_block_sha256(sha_buffer);
         sha_ll_start_block(SHA2_256);
-
-        //sha_hal_hash_block(SHA2_256, s_test_buffer+64, 64/4, false);
         nerd_sha_hal_wait_idle();
         nerd_sha_ll_fill_text_block_sha256_upper(sha_buffer+64, job->nonce_start+n);
         sha_ll_continue_block(SHA2_256);
-
         nerd_sha_hal_wait_idle();
         sha_ll_load(SHA2_256);
-
-        //sha_hal_hash_block(SHA2_256, interResult, 64/4, true);
         nerd_sha_hal_wait_idle();
         nerd_sha_ll_fill_text_block_sha256_double();
         sha_ll_start_block(SHA2_256);
-
         nerd_sha_hal_wait_idle();
         sha_ll_load(SHA2_256);
         if (nerd_sha_ll_read_digest_swap_if(hash))
         {
-          //~5 per second
           double diff_hash = diff_from_target(hash);
           if (diff_hash > result->difficulty)
           {
@@ -1105,15 +1317,15 @@ void minerWorkerHw(void * task_id)
             }
           }
         }
-        if (
-             (uint8_t)(n & 0xFF) == 0 &&
-             s_working_current_job_id != job_in_work)
+        if ((uint8_t)(n & 0xFF) == 0 && s_working_current_job_id != job_in_work)
         {
           result->nonce_count = n+1;
           break;
         }
       }
+#endif
       esp_sha_unlock_engine(SHA2_256);
+      g_hwShaMutex.unlock();
     } else
       vTaskDelay(2 / portTICK_PERIOD_MS);
 

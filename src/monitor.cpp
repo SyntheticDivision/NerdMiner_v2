@@ -18,6 +18,12 @@ extern uint32_t totalKHashes;
 extern uint32_t elapsedKHs;
 extern uint64_t upTime;
 
+static int synHttpGet(HTTPClient &http)
+{
+  std::lock_guard<std::mutex> shaLock(g_hwShaMutex);
+  return http.GET();
+}
+
 extern uint32_t shares; // increase if blockhash has 32 bits of zeroes
 extern uint32_t valids; // increased if blockhash <= targethalfshares
 
@@ -67,7 +73,7 @@ void updateGlobalData(void){
         http.setTimeout(10000);
         try {
         http.begin(getGlobalHash);
-        int httpCode = http.GET();
+        int httpCode = synHttpGet(http);
 
         if (httpCode == HTTP_CODE_OK) {
             String payload = http.getString();
@@ -92,7 +98,7 @@ void updateGlobalData(void){
       
         //Make third API call to get fees
         http.begin(getFees);
-        httpCode = http.GET();
+        httpCode = synHttpGet(http);
 
         if (httpCode == HTTP_CODE_OK) {
             String payload = http.getString();
@@ -132,7 +138,7 @@ String getBlockHeight(void){
         http.setTimeout(10000);
         try {
         http.begin(getHeightAPI);
-        int httpCode = http.GET();
+        int httpCode = synHttpGet(http);
 
         if (httpCode == HTTP_CODE_OK) {
             String payload = http.getString();
@@ -170,7 +176,7 @@ String getBTCprice(void){
 
         try {
         http.begin(getBTCAPI);
-        int httpCode = http.GET();
+        int httpCode = synHttpGet(http);
 
         if (httpCode == HTTP_CODE_OK) {
             String payload = http.getString();
@@ -453,7 +459,7 @@ pool_data getPoolData(void){
 #else
           http.begin(String(getPublicPool)+btcWallet);
 #endif
-          int httpCode = http.GET();
+          int httpCode = synHttpGet(http);
           if (httpCode == HTTP_CODE_OK) {
               String payload = http.getString();
               // Serial.println(payload);

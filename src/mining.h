@@ -2,6 +2,12 @@
 #ifndef MINING_API_H
 #define MINING_API_H
 
+#include <mutex>
+
+// Keeps the classic ESP32 SHA registers away from mbedTLS during HTTPS.
+// The pipelined miner and any TLS request must hold this.
+extern std::mutex g_hwShaMutex;
+
 // Mining
 #define MAX_NONCE_STEP  5000000U
 #define MAX_NONCE       25000000U
